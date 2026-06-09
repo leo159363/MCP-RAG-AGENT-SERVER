@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(Get-ChildItem -Recurse -Depth 0 -Name)",
+      "Bash(Sort-Object)",
+      "Bash(pytest -q tests/unit/test_main_entry.py)",
+      "Bash(pytest -q)",
+      "Bash(ruff check *)",
+      "Bash(mypy src *)",
+      "Bash(pip install *)",
+      "Bash(mypy main.py tests/unit/test_main_entry.py)",
+      "Bash(New-Item -ItemType Directory -Force -Path \".github/workflows\")",
+      "Bash(make ci *)",
+      "Bash(mypy --follow-imports=skip main.py tests/unit/test_main_entry.py)",
+      "Bash(pytest -q tests/unit/test_evaluation_metrics.py tests/unit/test_benchmark_stats.py)",
+      "Bash(git init *)",
+      "Bash(git remote *)",
+      "Bash(git branch *)",
+      "Bash(git config *)",
+      "Bash(git add *)"
+    ]
+  }
+}

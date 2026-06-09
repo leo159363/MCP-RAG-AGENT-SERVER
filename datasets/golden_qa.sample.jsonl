@@ -1,0 +1,5 @@
+{"query_id": "q01", "query": "What is Retrieval-Augmented Generation?", "relevant_chunk_ids": ["c01_a", "c01_b", "c01_c"]}
+{"query_id": "q02", "query": "How does hybrid search combine BM25 and dense retrieval?", "relevant_chunk_ids": ["c02_a", "c02_d"]}
+{"query_id": "q03", "query": "Explain the MCP protocol and its role in RAG systems", "relevant_chunk_ids": ["c03_b", "c03_c"]}
+{"query_id": "q04", "query": "What are the benefits of reranking in RAG pipelines?", "relevant_chunk_ids": ["c04_a"]}
+{"query_id": "q05", "query": "Compare chunking strategies for document ingestion", "relevant_chunk_ids": ["c05_b", "c05_c", "c05_d", "c05_e"]}
