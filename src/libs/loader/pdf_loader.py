@@ -76,51 +76,71 @@ class PdfLoader(BaseLoader):
         self.image_storage_dir = Path(image_storage_dir)
         self._markitdown = MarkItDown()
     
+    # File extensions supported by this loader (via MarkItDown or plain read)
+    _SUPPORTED_SUFFIXES = {'.pdf', '.md', '.txt', '.markdown', '.rst', '.html', '.htm'}
+
     def load(self, file_path: str | Path) -> Document:
-        """Load and parse a PDF file.
-        
+        """Load and parse a document file (PDF, Markdown, plain text, etc.).
+
         Args:
-            file_path: Path to the PDF file.
-            
+            file_path: Path to the document file.
+
         Returns:
             Document with Markdown text and metadata.
-            
+
         Raises:
-            FileNotFoundError: If the PDF file doesn't exist.
-            ValueError: If the file is not a valid PDF.
+            FileNotFoundError: If the file doesn't exist.
+            ValueError: If the file format is unsupported.
             RuntimeError: If parsing fails critically.
         """
         # Validate file
         path = self._validate_file(file_path)
-        if path.suffix.lower() != '.pdf':
-            raise ValueError(f"File is not a PDF: {path}")
-        
-        # Compute document hash for unique ID and image directory
+        suffix = path.suffix.lower()
+        if suffix not in self._SUPPORTED_SUFFIXES:
+            raise ValueError(
+                f"Unsupported file type: {suffix}. "
+                f"Supported: {', '.join(sorted(self._SUPPORTED_SUFFIXES))}"
+            )
+
+        # Compute document hash for unique ID
         doc_hash = self._compute_file_hash(path)
         doc_id = f"doc_{doc_hash[:16]}"
-        
-        # Parse PDF with MarkItDown
+
+        # Determine document type from extension
+        if suffix == '.pdf':
+            doc_type = 'pdf'
+        elif suffix in ('.md', '.markdown', '.rst'):
+            doc_type = 'markdown'
+        elif suffix in ('.html', '.htm'):
+            doc_type = 'html'
+        else:
+            doc_type = 'text'
+
+        # Parse content: use MarkItDown for rich formats, plain read for .txt
         try:
-            result = self._markitdown.convert(str(path))
-            text_content = result.text_content if hasattr(result, 'text_content') else str(result)
+            if suffix == '.txt':
+                text_content = path.read_text(encoding='utf-8')
+            else:
+                result = self._markitdown.convert(str(path))
+                text_content = result.text_content if hasattr(result, 'text_content') else str(result)
         except Exception as e:
-            logger.error(f"Failed to parse PDF {path}: {e}")
-            raise RuntimeError(f"PDF parsing failed: {e}") from e
-        
+            logger.error(f"Failed to parse {path}: {e}")
+            raise RuntimeError(f"Document parsing failed for {path.name}: {e}") from e
+
         # Initialize metadata
-        metadata: Dict[str, Any] = {
+        metadata: dict[str, Any] = {
             "source_path": str(path),
-            "doc_type": "pdf",
+            "doc_type": doc_type,
             "doc_hash": doc_hash,
         }
-        
+
         # Extract title from first heading if available
         title = self._extract_title(text_content)
         if title:
             metadata["title"] = title
-        
-        # Handle image extraction (with graceful degradation)
-        if self.extract_images:
+
+        # Handle image extraction — PDF only (with graceful degradation)
+        if self.extract_images and suffix == '.pdf':
             try:
                 text_content, images_metadata = self._extract_and_process_images(
                     path, text_content, doc_hash
@@ -131,7 +151,7 @@ class PdfLoader(BaseLoader):
                 logger.warning(
                     f"Image extraction failed for {path}, continuing with text-only: {e}"
                 )
-        
+
         return Document(
             id=doc_id,
             text=text_content,

@@ -13,7 +13,7 @@ import json
 import logging
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import streamlit as st
 
@@ -28,11 +28,31 @@ EVAL_HISTORY_PATH = Path("logs/eval_history.jsonl")
 def render() -> None:
     """Render the Evaluation Panel page."""
     st.header("📏 Evaluation Panel")
+
+    # ── Disclaimer ─────────────────────────────────────────────────
+    st.warning(
+        "⚠️ **This panel evaluates an existing RAG answer.** "
+        "It is **not** the query input page. "
+        "To search the knowledge base, go to **💬 Query Playground**.",
+    )
     st.markdown(
         "Run evaluation against a **golden test set** to measure retrieval "
         "and generation quality. Results include per-query details and "
         "aggregate metrics."
     )
+
+    # ── Check ragas availability ───────────────────────────────────
+    _ragas_available = True
+    try:
+        import ragas  # noqa: F401
+    except ImportError:
+        _ragas_available = False
+
+    if not _ragas_available:
+        st.warning(
+            "⚠️ **`ragas` is not installed.** "
+            "Install it with: `pip install ragas datasets`"
+        )
 
     # ── Configuration Section ──────────────────────────────────────
     st.subheader("⚙️ Configuration")
@@ -40,13 +60,21 @@ def render() -> None:
     col1, col2, col3 = st.columns(3)
 
     with col1:
+        _backend_options = ["custom", "ragas", "composite"]
         backend = st.selectbox(
             "Evaluator Backend",
-            options=["custom", "ragas", "composite"],
+            options=_backend_options,
             index=0,
             key="eval_backend",
             help="Select which evaluator backend to use.",
+            disabled=False,
         )
+        if backend == "ragas" and not _ragas_available:
+            st.error(
+                "**ragas is not installed.** Run `pip install ragas datasets` "
+                "to enable Ragas evaluation.  "
+                "Switch to **custom** backend to use built-in metrics."
+            )
 
     # Show info/warning based on selected backend
     if backend in ("custom", "composite"):
@@ -94,7 +122,7 @@ def render() -> None:
         )
 
     # ── Answer Input Section (for Ragas) ───────────────────────────
-    user_answers: Dict[int, str] = {}
+    user_answers: dict[int, str] = {}
     if backend == "ragas" and golden_path.exists():
         st.divider()
         st.subheader("✏️ Provide Answers (回答输入)")
@@ -115,7 +143,7 @@ def render() -> None:
                     value=st.session_state.get(ans_key, default_val),
                     height=80,
                     key=ans_key,
-                    placeholder="请输入该问题对应的系统回答…",
+                    placeholder="Paste the generated answer here, not the question.",
                     help=(
                         f"Query: {tc['query']}\n\n"
                         "填写 LLM 生成的回答或期望的回答文本。"
@@ -138,11 +166,18 @@ def render() -> None:
     # ── Run Evaluation ─────────────────────────────────────────────
     st.divider()
 
+    _run_disabled = not golden_path.exists()
+    _run_disabled_reason = ""
+    if backend == "ragas" and not _ragas_available:
+        _run_disabled = True
+        _run_disabled_reason = " (ragas not installed — run `pip install ragas datasets`)"
+
     run_clicked = st.button(
         "▶️  Run Evaluation",
         type="primary",
         key="eval_run_btn",
-        disabled=not golden_path.exists(),
+        disabled=_run_disabled,
+        help=f"Run evaluation with backend '{backend}'{_run_disabled_reason}",
     )
 
     if run_clicked:
@@ -163,8 +198,8 @@ def _run_evaluation(
     backend: str,
     golden_path: Path,
     top_k: int,
-    collection: Optional[str],
-    user_answers: Optional[Dict[int, str]] = None,
+    collection: str | None,
+    user_answers: dict[int, str] | None = None,
 ) -> None:
     """Execute an evaluation run and display results.
 
@@ -200,9 +235,9 @@ def _execute_evaluation(
     backend: str,
     golden_path: Path,
     top_k: int,
-    collection: Optional[str],
-    user_answers: Optional[Dict[int, str]] = None,
-) -> Dict[str, Any]:
+    collection: str | None,
+    user_answers: dict[int, str] | None = None,
+) -> dict[str, Any]:
     """Run the evaluation pipeline and return the report dict.
 
     This function imports heavy dependencies lazily to keep the
@@ -212,7 +247,7 @@ def _execute_evaluation(
 
     from src.core.settings import load_settings
     from src.libs.evaluator.evaluator_factory import EvaluatorFactory
-    from src.observability.evaluation.eval_runner import EvalRunner, load_test_set
+    from src.observability.evaluation.eval_runner import EvalRunner
 
     settings = load_settings()
 
@@ -269,9 +304,9 @@ def _try_create_hybrid_search(settings: Any, collection: str = "default") -> Any
     (e.g., no indexed data).
     """
     try:
-        from src.core.query_engine.query_processor import QueryProcessor
-        from src.core.query_engine.hybrid_search import create_hybrid_search
         from src.core.query_engine.dense_retriever import create_dense_retriever
+        from src.core.query_engine.hybrid_search import create_hybrid_search
+        from src.core.query_engine.query_processor import QueryProcessor
         from src.core.query_engine.sparse_retriever import create_sparse_retriever
         from src.ingestion.storage.bm25_indexer import BM25Indexer
         from src.libs.embedding.embedding_factory import EmbeddingFactory
@@ -306,7 +341,7 @@ def _try_create_hybrid_search(settings: Any, collection: str = "default") -> Any
         return None
 
 
-def _render_aggregate_metrics(report: Dict[str, Any]) -> None:
+def _render_aggregate_metrics(report: dict[str, Any]) -> None:
     """Display aggregate metrics as metric cards."""
     st.subheader("📊 Aggregate Metrics")
 
@@ -331,7 +366,7 @@ def _render_aggregate_metrics(report: Dict[str, Any]) -> None:
     )
 
 
-def _render_query_details(report: Dict[str, Any]) -> None:
+def _render_query_details(report: dict[str, Any]) -> None:
     """Display per-query evaluation results in an expandable table."""
     st.subheader("🔍 Per-Query Details")
 
@@ -408,7 +443,7 @@ def _render_history() -> None:
     st.dataframe(rows, use_container_width=True)
 
 
-def _save_to_history(report: Dict[str, Any]) -> None:
+def _save_to_history(report: dict[str, Any]) -> None:
     """Append an evaluation report to the history file."""
     try:
         EVAL_HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -422,12 +457,12 @@ def _save_to_history(report: Dict[str, Any]) -> None:
         logger.warning("Failed to save evaluation history: %s", exc)
 
 
-def _load_history() -> List[Dict[str, Any]]:
+def _load_history() -> list[dict[str, Any]]:
     """Load evaluation history from JSONL file."""
     if not EVAL_HISTORY_PATH.exists():
         return []
 
-    entries: List[Dict[str, Any]] = []
+    entries: list[dict[str, Any]] = []
     try:
         with EVAL_HISTORY_PATH.open("r", encoding="utf-8") as f:
             for line in f:
@@ -443,7 +478,7 @@ def _load_history() -> List[Dict[str, Any]]:
     return entries
 
 
-def _load_golden_queries(golden_path: Path) -> List[Dict[str, Any]]:
+def _load_golden_queries(golden_path: Path) -> list[dict[str, Any]]:
     """Load test cases from golden test set for display in the UI.
 
     Returns list of dicts with at least 'query' and optionally

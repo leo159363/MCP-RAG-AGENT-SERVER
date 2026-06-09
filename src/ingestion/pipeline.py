@@ -253,19 +253,34 @@ class IngestionPipeline:
             # ─────────────────────────────────────────────────────────────
             logger.info("\n📄 Stage 2: Document Loading")
             _notify("load", 2)
-            
+
             _t0 = time.monotonic()
-            document = self.loader.load(str(file_path))
+            _load_error = None
+            try:
+                document = self.loader.load(str(file_path))
+            except Exception as _exc:
+                _load_error = str(_exc)
+                _elapsed = (time.monotonic() - _t0) * 1000.0
+                logger.error(f"  ❌ Load failed: {_exc}")
+                stages["loading"] = {"error": _load_error, "elapsed_ms": _elapsed}
+                if trace is not None:
+                    trace.record_stage("load", {
+                        "method": "markitdown",
+                        "error": _load_error,
+                        "file_suffix": Path(file_path).suffix,
+                    }, elapsed_ms=_elapsed)
+                raise RuntimeError(f"Document load failed: {_load_error}") from _exc
+
             _elapsed = (time.monotonic() - _t0) * 1000.0
-            
+
             text_preview = document.text[:200].replace('\n', ' ') + "..." if len(document.text) > 200 else document.text
             image_count = len(document.metadata.get("images", []))
-            
+
             logger.info(f"  Document ID: {document.id}")
             logger.info(f"  Text length: {len(document.text)} chars")
             logger.info(f"  Images extracted: {image_count}")
             logger.info(f"  Preview: {text_preview[:100]}...")
-            
+
             stages["loading"] = {
                 "doc_id": document.id,
                 "text_length": len(document.text),
@@ -324,26 +339,39 @@ class IngestionPipeline:
             # 4a: Chunk Refinement
             logger.info("  4a. Chunk Refinement...")
             _t0_transform = time.monotonic()
-            # snapshot before refinement
             _pre_refine_texts = {c.id: c.text for c in chunks}
-            chunks = self.chunk_refiner.transform(chunks, trace)
-            refined_by_llm = sum(1 for c in chunks if c.metadata.get("refined_by") == "llm")
-            refined_by_rule = sum(1 for c in chunks if c.metadata.get("refined_by") == "rule")
-            logger.info(f"      LLM refined: {refined_by_llm}, Rule refined: {refined_by_rule}")
-            
+            refined_by_llm = 0
+            refined_by_rule = 0
+            try:
+                chunks = self.chunk_refiner.transform(chunks, trace)
+                refined_by_llm = sum(1 for c in chunks if c.metadata.get("refined_by") == "llm")
+                refined_by_rule = sum(1 for c in chunks if c.metadata.get("refined_by") == "rule")
+                logger.info(f"      LLM refined: {refined_by_llm}, Rule refined: {refined_by_rule}")
+            except Exception as _e:
+                logger.warning(f"      Chunk refinement failed (LLM/API unavailable), using raw chunks: {_e}")
+
             # 4b: Metadata Enrichment
             logger.info("  4b. Metadata Enrichment...")
-            chunks = self.metadata_enricher.transform(chunks, trace)
-            enriched_by_llm = sum(1 for c in chunks if c.metadata.get("enriched_by") == "llm")
-            enriched_by_rule = sum(1 for c in chunks if c.metadata.get("enriched_by") == "rule")
-            logger.info(f"      LLM enriched: {enriched_by_llm}, Rule enriched: {enriched_by_rule}")
-            
+            enriched_by_llm = 0
+            enriched_by_rule = 0
+            try:
+                chunks = self.metadata_enricher.transform(chunks, trace)
+                enriched_by_llm = sum(1 for c in chunks if c.metadata.get("enriched_by") == "llm")
+                enriched_by_rule = sum(1 for c in chunks if c.metadata.get("enriched_by") == "rule")
+                logger.info(f"      LLM enriched: {enriched_by_llm}, Rule enriched: {enriched_by_rule}")
+            except Exception as _e:
+                logger.warning(f"      Metadata enrichment failed (LLM/API unavailable): {_e}")
+
             # 4c: Image Captioning
             logger.info("  4c. Image Captioning...")
-            chunks = self.image_captioner.transform(chunks, trace)
-            captioned = sum(1 for c in chunks if c.metadata.get("image_captions"))
-            logger.info(f"      Chunks with captions: {captioned}")
-            
+            captioned = 0
+            try:
+                chunks = self.image_captioner.transform(chunks, trace)
+                captioned = sum(1 for c in chunks if c.metadata.get("image_captions"))
+                logger.info(f"      Chunks with captions: {captioned}")
+            except Exception as _e:
+                logger.warning(f"      Image captioning failed: {_e}")
+
             stages["transform"] = {
                 "chunk_refiner": {"llm": refined_by_llm, "rule": refined_by_rule},
                 "metadata_enricher": {"llm": enriched_by_llm, "rule": enriched_by_rule},
@@ -379,18 +407,33 @@ class IngestionPipeline:
             # ─────────────────────────────────────────────────────────────
             logger.info("\n🔢 Stage 5: Encoding")
             _notify("embed", 5)
-            
-            # Process through BatchProcessor
+
+            # Process through BatchProcessor (best-effort: dense may fail)
             _t0 = time.monotonic()
-            batch_result = self.batch_processor.process(chunks, trace)
+            try:
+                batch_result = self.batch_processor.process(chunks, trace)
+                dense_vectors = batch_result.dense_vectors
+                sparse_stats = batch_result.sparse_stats
+            except Exception as _e:
+                logger.warning(f"  ⚠️  Batch processing crashed: {_e}")
+                dense_vectors = []
+                sparse_stats = []
+
+            # Fallback: if dense encoding failed and sparse is empty,
+            # run sparse encoder directly (BatchProcessor skips sparse when dense fails)
+            if not sparse_stats:
+                logger.warning("  Dense encoding unavailable — running sparse-only…")
+                try:
+                    sparse_stats = self.sparse_encoder.encode(chunks, trace)
+                    logger.info(f"  Sparse encoding produced {len(sparse_stats)} stats")
+                except Exception as _se:
+                    logger.warning(f"  Sparse encoding also failed: {_se}")
+                    sparse_stats = []
             _elapsed = (time.monotonic() - _t0) * 1000.0
-            
-            dense_vectors = batch_result.dense_vectors
-            sparse_stats = batch_result.sparse_stats
-            
+
             logger.info(f"  Dense vectors: {len(dense_vectors)} (dim={len(dense_vectors[0]) if dense_vectors else 0})")
             logger.info(f"  Sparse stats: {len(sparse_stats)} documents")
-            
+
             stages["encoding"] = {
                 "dense_vector_count": len(dense_vectors),
                 "dense_dimension": len(dense_vectors[0]) if dense_vectors else 0,
@@ -435,8 +478,21 @@ class IngestionPipeline:
             # 6a: Vector Upsert
             logger.info("  6a. Vector Storage (ChromaDB)...")
             _t0_storage = time.monotonic()
-            vector_ids = self.vector_upserter.upsert(chunks, dense_vectors, trace)
-            logger.info(f"      Stored {len(vector_ids)} vectors")
+            try:
+                vector_ids = self.vector_upserter.upsert(chunks, dense_vectors, trace)
+                logger.info(f"      Stored {len(vector_ids)} vectors")
+            except Exception as _e:
+                logger.warning(f"      Vector upsert failed: {_e}")
+                # Fallback: upsert with zero vectors so chunks exist in ChromaDB
+                # (needed by SparseRetriever for chunk text lookup)
+                try:
+                    dim = self.settings.embedding.dimensions if self.settings.embedding else 1536
+                    zero_vecs = [[0.0] * dim for _ in chunks]
+                    vector_ids = self.vector_upserter.upsert(chunks, zero_vecs, trace)
+                    logger.info(f"      Stored {len(vector_ids)} chunks with zero vectors (sparse-only mode)")
+                except Exception as _e2:
+                    logger.warning(f"      Zero-vector upsert also failed: {_e2}")
+                    vector_ids = [f"{document.id}_{i:04d}" for i in range(len(chunks))]
 
             # Align BM25 chunk_ids with Chroma vector IDs so the SparseRetriever
             # can look up BM25 hits in the vector store after retrieval.

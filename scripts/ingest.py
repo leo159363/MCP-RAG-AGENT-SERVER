@@ -115,7 +115,7 @@ def discover_files(path: str, extensions: List[str] = None) -> List[Path]:
         List of file paths to process
     """
     if extensions is None:
-        extensions = ['.pdf']
+        extensions = ['.pdf', '.md', '.txt', '.markdown', '.rst']
     
     path = Path(path)
     

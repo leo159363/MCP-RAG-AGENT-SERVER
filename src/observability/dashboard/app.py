@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import streamlit as st
 
-
 # ── Page definitions ─────────────────────────────────────────────────
 
 def _page_overview() -> None:
@@ -34,6 +33,11 @@ def _page_ingestion_traces() -> None:
     render()
 
 
+def _page_query_playground() -> None:
+    from src.observability.dashboard.pages.query_playground import render
+    render()
+
+
 def _page_query_traces() -> None:
     from src.observability.dashboard.pages.query_traces import render
     render()
@@ -48,6 +52,7 @@ def _page_evaluation_panel() -> None:
 
 pages = [
     st.Page(_page_overview, title="Overview", icon="📊", default=True),
+    st.Page(_page_query_playground, title="Query Playground", icon="💬"),
     st.Page(_page_data_browser, title="Data Browser", icon="🔍"),
     st.Page(_page_ingestion_manager, title="Ingestion Manager", icon="📥"),
     st.Page(_page_ingestion_traces, title="Ingestion Traces", icon="🔬"),

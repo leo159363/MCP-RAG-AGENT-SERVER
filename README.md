@@ -473,6 +473,51 @@ make benchmark-sample
 
 ---
 
+## 🤖 Simple Agent Client Demo
+
+最小可运行的 Agent Demo，展示 Agent 如何**自主决定**是否调用知识库查询能力。
+
+### 核心逻辑
+
+1. **意图判断** — 与 RAG / MCP / BM25 / 知识库相关的问题 → 调用查询工具；普通闲聊 → 直接回复，不调用工具
+2. **工具调用** — 复用现有 HybridSearch 查询链路（Dense + Sparse + RRF，含 BM25 fallback）
+3. **引用来源** — 返回 source / document id / chunk id / score
+4. **空结果兜底** — 无检索结果时返回 `No reliable evidence found in the knowledge base.`，**绝不编造答案**
+
+### 使用方法
+
+```bash
+# 1. 先摄取 demo 文档
+python scripts/ingest.py --path tests/fixtures/sample_documents/demo_rag.md \
+    --collection default --force
+
+# 2. 运行 Agent Demo —— 知识库问题
+python examples/agent_client_demo.py --query "What is RAG?"
+python examples/agent_client_demo.py --query "What is MCP?"
+python examples/agent_client_demo.py --query "What is BM25?"
+
+# 3. 普通闲聊（不调用工具）
+python examples/agent_client_demo.py --query "hello"
+```
+
+### 输出示例
+
+```
+USER: What is RAG?
+[intent]  used_tool=True  bm25_fallback=False
+[answer]
+Based on 2 retrieved passage(s), the most relevant evidence is:
+Retrieval-Augmented Generation (RAG) is a technique that enhances Large Language Models…
+[citations] (2)
+  #1  score=0.0000  chunk_id=...  source=demo_rag.md
+```
+
+> 📦 代码位置：`src/agent/simple_rag_agent.py`（Agent 逻辑）+ `examples/agent_client_demo.py`（CLI Demo）。
+> 检索函数可注入，便于单元测试 mock，**不依赖真实 OpenAI/Azure API**。
+> Dense Retrieval 失败时自动 fallback 到 BM25-only。
+
+---
+
 ## 📌 后续安排
 
 ### ✅ 会做的
