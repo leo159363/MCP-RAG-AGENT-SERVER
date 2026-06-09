@@ -43,7 +43,16 @@
       "Bash(python examples/agent_client_demo.py --query \"hello\")",
       "Bash(python examples/agent_client_demo.py --query \"What is BM25?\")",
       "Bash(python -m pytest -q tests/unit/test_main_entry.py)",
-      "Bash(python -m pytest -q tests/unit/test_simple_rag_agent.py)"
+      "Bash(python -m pytest -q tests/unit/test_simple_rag_agent.py)",
+      "Bash(gh --version)",
+      "Bash(gh run *)",
+      "Bash(python -c \"import mcp; print\\('mcp', getattr\\(mcp,'__version__','?'\\)\\)\")",
+      "Bash(python -c \"from mcp.client.stdio import stdio_client, StdioServerParameters; from mcp import ClientSession; print\\('client API OK'\\)\")",
+      "Bash(pip show *)",
+      "Bash(pytest -q tests/unit/test_mcp_client_demo.py)",
+      "Bash(python scripts/ingest.py --path tests/fixtures/sample_documents/demo_rag.md --collection default --force)",
+      "Bash(python examples/mcp_client_demo.py --query \"What is RAG?\")",
+      "Bash(pytest -q tests/unit/test_main_entry.py tests/unit/test_mcp_client_demo.py tests/unit/test_simple_rag_agent.py)"
     ]
   }
 }

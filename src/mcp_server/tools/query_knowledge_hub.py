@@ -129,6 +129,8 @@ class QueryKnowledgeHubTool:
         # Track initialization state
         self._initialized = False
         self._current_collection: Optional[str] = None
+        # Whether the most recent search degraded to BM25-only (dense failed).
+        self._last_used_fallback: bool = False
     
     @property
     def settings(self) -> Settings:
@@ -287,7 +289,9 @@ class QueryKnowledgeHubTool:
                 query=query,
                 collection=effective_collection,
             )
-            
+
+            # Surface dense→BM25 fallback so MCP clients can report it.
+            response.metadata["used_bm25_fallback"] = self._last_used_fallback
             # Store final results in trace for dashboard display
             trace.metadata["final_results"] = [
                 {
@@ -335,16 +339,21 @@ class QueryKnowledgeHubTool:
         
         # Use a larger initial retrieval for reranking
         initial_top_k = top_k * 2 if self.config.enable_rerank else top_k
-        
+
         try:
             results = self._hybrid_search.search(
                 query=query,
                 top_k=initial_top_k,
                 filters=None,
                 trace=trace,
-                return_details=False,
+                return_details=True,
             )
-            return results if isinstance(results, list) else results.results
+            if isinstance(results, list):
+                self._last_used_fallback = False
+                return results
+            # HybridSearchResult: capture dense→BM25 fallback flag for the response
+            self._last_used_fallback = bool(getattr(results, "used_fallback", False))
+            return results.results
         except Exception as e:
             logger.warning(f"Hybrid search failed: {e}")
             return []

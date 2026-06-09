@@ -31,6 +31,7 @@
 | BM25 fallback 查询 | ✅ | 无 Embedding API 时 sparse-only 查询可用 |
 | Query Traces 可查看 | ✅ | 查询历史 + 阶段瀑布图 |
 | Simple Agent Client | ✅ | 意图判断 + 工具调用 + 引用来源 + 空结果兜底（`src/agent/`）|
+| MCP Client E2E Demo | ✅ | stdio JSON-RPC 拉起 `python main.py`，调用 `query_knowledge_hub` 全链路（`examples/mcp_client_demo.py`）|
 | make ci 通过 | ✅ | lint + typecheck + smoke 全绿 |
 
 ---
@@ -72,7 +73,13 @@
   - ✅ 27 个 mock 单元测试
 - **下一阶段候选**（待定，仍遵守单闭环原则）：
   - Agent 多问题批量演示 / 简单交互式 REPL
-  - MCP Client 侧真实调用 query_knowledge_hub tool
+  - ~~MCP Client 侧真实调用 query_knowledge_hub tool~~ ✅（见 `examples/mcp_client_demo.py`）
+    - ✅ subprocess 拉起 `python main.py`，stdio JSON-RPC 握手（initialize + tools/list）
+    - ✅ tools/call 调用 `query_knowledge_hub`
+    - ✅ 输出 tool name / query / summary / source / chunk_id / score / bm25_fallback
+    - ✅ 空结果兜底（`No reliable evidence found in the knowledge base.`）
+    - ✅ Server 端 tool metadata 透传 `used_bm25_fallback`（仅加性，未改核心检索链路）
+    - ✅ 11 个 mock 单元测试（fake session + 合成 CallToolResult，无 subprocess / 无真实 API）
 - **明确不做**：
   - ❌ ReAct 多步推理 / 多轮长期记忆
   - ❌ 多 Agent 协作
@@ -104,6 +111,8 @@
 | 检索评估 | `scripts/evaluate_retrieval.py` |
 | 延迟基准 | `scripts/benchmark_query.py` |
 | demo 文档 | `tests/fixtures/sample_documents/demo_rag.md` |
+| Simple Agent Client | `src/agent/simple_rag_agent.py` + `examples/agent_client_demo.py` |
+| MCP Client E2E Demo | `examples/mcp_client_demo.py` |
 | CI 配置 | `.github/workflows/ci.yml` |
 | 命令入口 | `Makefile`（ci / test-smoke / eval-sample / benchmark-sample） |
 

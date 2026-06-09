@@ -518,6 +518,65 @@ Retrieval-Augmented Generation (RAG) is a technique that enhances Large Language
 
 ---
 
+## 🔌 MCP Client E2E Demo
+
+最小可运行的 **MCP 端到端** Demo，通过 **stdio JSON-RPC** 协议启动并调用 MCP Server 的
+`query_knowledge_hub` tool，打通完整链路：
+
+```
+MCP Client  ──stdio JSON-RPC──▶  MCP Server (python main.py)  ──▶  RAG Query Pipeline
+```
+
+与 Simple Agent Client 的区别：Agent Demo 直接在进程内调用检索函数；本 Demo 走**真正的 MCP 协议**——
+用 subprocess 拉起 `python main.py`，完成 `initialize` → `tools/list` → `tools/call` 握手，
+证明整套 MCP Server 架构端到端可用。
+
+### 核心逻辑
+
+1. **启动 Server** — `subprocess` 拉起 `python main.py`，stdio 作为 JSON-RPC 通道
+2. **协议握手** — `initialize` + `tools/list`（确认 `query_knowledge_hub` 已注册）
+3. **调用 tool** — `tools/call` 传入 `query` / `top_k` / `collection`
+4. **解析结果** — 提取 answer-like summary + 引用（source / chunk_id / score）+ 是否 BM25 fallback
+5. **空结果兜底** — 无检索结果时返回 `No reliable evidence found in the knowledge base.`，**不编造**
+
+### 使用方法
+
+```bash
+# 1. 先摄取 demo 文档
+python scripts/ingest.py --path tests/fixtures/sample_documents/demo_rag.md \
+    --collection default --force
+
+# 2. 运行 MCP Client E2E Demo
+python examples/mcp_client_demo.py --query "What is RAG?"
+```
+
+### 输出示例
+
+```
+============================================================
+MCP Client → Server → RAG  (stdio JSON-RPC E2E)
+============================================================
+[tool]   query_knowledge_hub
+[query]  What is RAG?
+[server tools] query_knowledge_hub, list_collections, get_document_summary
+[bm25_fallback] True
+
+[answer / summary]
+## 检索结果
+针对查询 "What is RAG?" 找到 3 条相关结果: ...
+
+[citations] (3)
+  #1  score=0.0164  chunk_id=187249d5_0000  source=demo_rag.md
+============================================================
+```
+
+> 📦 代码位置：`examples/mcp_client_demo.py`（MCP Client）。Server 端在 tool metadata 中透传
+> `used_bm25_fallback`，Client 解析后展示。解析 / 格式化逻辑为纯函数，单测
+> `tests/unit/test_mcp_client_demo.py` 用 mock 的 `CallToolResult` 与 fake session 覆盖，
+> **不启动 subprocess、不调用真实外部 API**。Dense 失败时 Server 自动 BM25-only fallback。
+
+---
+
 ## 📌 后续安排
 
 ### ✅ 会做的
